@@ -1,0 +1,457 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monopoly Bank V2.1</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 18px;
+  padding-bottom: 40px;
+  font-family: Arial, sans-serif;
+  background: #102c27;
+  color: white;
+}
+
+h1 { text-align: center; margin-bottom: 4px; }
+.subtitle { text-align: center; color: #b9d4c9; }
+
+.card {
+  background: #1c4038;
+  padding: 16px;
+  border-radius: 15px;
+  margin: 14px 0;
+}
+
+input, select, button {
+  width: 100%;
+  padding: 13px;
+  margin: 6px 0;
+  border-radius: 9px;
+  border: none;
+  font-size: 16px;
+}
+
+input, select {
+  background: #f5f5f5;
+  color: #222;
+}
+
+button {
+  background: #e9c46a;
+  color: #18332c;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:active { opacity: .7; }
+
+.quick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.quick button {
+  margin: 3px 0;
+  padding: 12px 5px;
+}
+
+.player {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 0;
+  border-bottom: 1px solid #55736a;
+  gap: 8px;
+}
+
+.balance {
+  color: #e9c46a;
+  font-weight: bold;
+}
+
+.small {
+  font-size: 12px;
+  color: #b9d4c9;
+}
+
+.danger {
+  background: #b94b4b;
+  color: white;
+}
+
+.undo {
+  background: #e9c46a;
+  color: #18332c;
+}
+
+#status {
+  text-align: center;
+  color: #b9d4c9;
+  font-size: 12px;
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>🏦 Monopoly Bank</h1>
+<p class="subtitle">Digital Board Game Banker</p>
+<p id="status">● Auto-save enabled</p>
+
+<div class="card">
+<h3>👥 Add Players</h3>
+
+<input id="playerName" placeholder="Player name">
+
+<input id="startingMoney" type="number"
+placeholder="Starting money" value="1500">
+
+<button onclick="addPlayer()">+ Add Player</button>
+</div>
+
+<div class="card">
+<h3>💰 Player Balances</h3>
+<div id="players">No players yet</div>
+</div>
+
+<div class="card">
+<h3>🗑️ Remove Player</h3>
+
+<select id="removePlayer"></select>
+
+<button class="danger" onclick="removePlayer()">
+Remove Selected Player
+</button>
+
+<p class="small">
+Removing a player does not refund their money.
+Previous transaction records are preserved.
+Undo history will be cleared.
+</p>
+</div>
+
+<div class="card">
+<h3>💸 Money Transfer</h3>
+
+<label>From</label>
+<select id="payer"></select>
+
+<label>To</label>
+<select id="receiver"></select>
+
+<label>Quick Amount</label>
+<div class="quick">
+<button onclick="quickAmount(10)">$10</button>
+<button onclick="quickAmount(50)">$50</button>
+<button onclick="quickAmount(100)">$100</button>
+<button onclick="quickAmount(200)">$200</button>
+<button onclick="quickAmount(500)">$500</button>
+<button onclick="quickAmount(1000)">$1000</button>
+</div>
+
+<input id="amount" type="number" placeholder="Enter amount">
+
+<button onclick="transfer()">Confirm Payment</button>
+</div>
+
+<div class="card">
+<h3>🏦 Bank Transactions</h3>
+
+<select id="bankPlayer"></select>
+
+<div class="quick">
+<button onclick="bankQuick(10)">+$10</button>
+<button onclick="bankQuick(50)">+$50</button>
+<button onclick="bankQuick(100)">+$100</button>
+<button onclick="bankQuick(200)">+$200</button>
+<button onclick="bankQuick(500)">+$500</button>
+<button onclick="bankQuick(1000)">+$1000</button>
+</div>
+
+<input id="bankAmount" type="number"
+placeholder="Enter amount">
+
+<button onclick="bankTransaction('receive')">
+Collect from Bank (+)
+</button>
+
+<button class="danger"
+onclick="bankTransaction('pay')">
+Pay to Bank (-)
+</button>
+</div>
+
+<div class="card">
+<h3>↩️ Undo Last Transaction</h3>
+<p class="small">Reverse the most recent transaction.</p>
+<button class="undo" onclick="undoTransaction()">
+Undo Last Transaction
+</button>
+</div>
+
+<div class="card">
+<h3>📜 Transaction History</h3>
+<div id="history">No transactions yet</div>
+</div>
+
+<div class="card">
+<h3>⚠️ Game Management</h3>
+<p class="small">
+Resetting will permanently clear all players, balances,
+transaction records and undo history on this device.
+</p>
+
+<button class="danger" onclick="resetEverything()">
+RESET EVERYTHING
+</button>
+</div>
+
+<script>
+
+const STORAGE_KEY = "monopolyBankV2";
+
+let players = [];
+let history = [];
+let undoStack = [];
+
+function money(value) {
+  return "$" + value.toLocaleString("en-US");
+}
+
+function saveGame() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      players, history, undoStack
+    }));
+    document.getElementById("status").textContent =
+      "● Game saved automatically";
+  } catch (error) {
+    document.getElementById("status").textContent =
+      "Save failed — browser storage unavailable";
+  }
+}
+
+function loadGame() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return;
+
+    const data = JSON.parse(saved);
+
+    if (!Array.isArray(data.players) ||
+        !Array.isArray(data.history) ||
+        !Array.isArray(data.undoStack)) return;
+
+    players = data.players;
+    history = data.history;
+    undoStack = data.undoStack;
+  } catch (error) {
+    alert("Unable to load saved game.");
+  }
+}
+
+function addPlayer() {
+  const name = document.getElementById("playerName").value.trim();
+  const amount = Number(document.getElementById("startingMoney").value);
+
+  if (!name || !Number.isFinite(amount) || amount < 0) {
+    alert("Enter a valid player name and starting amount.");
+    return;
+  }
+
+  if (players.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+    alert("Player already exists.");
+    return;
+  }
+
+  players.push({name, balance: amount});
+  document.getElementById("playerName").value = "";
+  update();
+}
+
+function removePlayer() {
+  const index = Number(document.getElementById("removePlayer").value);
+
+  if (!players[index]) {
+    alert("Select a player first.");
+    return;
+  }
+
+  const name = players[index].name;
+
+  if (!confirm("Remove " + name + " from this game?")) return;
+
+  players.splice(index, 1);
+
+  // Old undo snapshots no longer match the player list.
+  undoStack = [];
+
+  history.unshift(name + " was removed from the game.");
+
+  update();
+}
+
+function resetEverything() {
+  if (!confirm(
+    "Are you sure? This will erase ALL players, balances and history."
+  )) return;
+
+  if (!confirm("Final confirmation: Reset the entire game?")) return;
+
+  players = [];
+  history = [];
+  undoStack = [];
+
+  localStorage.removeItem(STORAGE_KEY);
+
+  document.getElementById("amount").value = "";
+  document.getElementById("bankAmount").value = "";
+  document.getElementById("playerName").value = "";
+
+  update();
+
+  alert("Game has been completely reset.");
+}
+
+function quickAmount(value) {
+  document.getElementById("amount").value = value;
+}
+
+function bankQuick(value) {
+  document.getElementById("bankAmount").value = value;
+}
+
+function transact(from, to, amount, description) {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    alert("Invalid amount.");
+    return false;
+  }
+
+  if (from !== null && players[from].balance < amount) {
+    alert("Insufficient funds!");
+    return false;
+  }
+
+  const before = players.map(p => p.balance);
+
+  if (from !== null) players[from].balance -= amount;
+  if (to !== null) players[to].balance += amount;
+
+  undoStack.push({
+    balances: before,
+    description
+  });
+
+  history.unshift(description);
+
+  update();
+  return true;
+}
+
+function transfer() {
+  const from = Number(document.getElementById("payer").value);
+  const to = Number(document.getElementById("receiver").value);
+  const amount = Number(document.getElementById("amount").value);
+
+  if (!players[from] || !players[to] || from === to) {
+    alert("Select two different players.");
+    return;
+  }
+
+  if (transact(from, to, amount,
+    players[from].name + " paid " +
+    players[to].name + " " + money(amount))) {
+    document.getElementById("amount").value = "";
+  }
+}
+
+function bankTransaction(type) {
+  const index = Number(document.getElementById("bankPlayer").value);
+  const amount = Number(document.getElementById("bankAmount").value);
+
+  if (!players[index]) {
+    alert("Select a player.");
+    return;
+  }
+
+  const success = type === "receive"
+    ? transact(null, index, amount,
+        players[index].name + " collected " + money(amount) + " from Bank")
+    : transact(index, null, amount,
+        players[index].name + " paid " + money(amount) + " to Bank");
+
+  if (success) {
+    document.getElementById("bankAmount").value = "";
+  }
+}
+
+function undoTransaction() {
+  if (!undoStack.length) {
+    alert("Nothing to undo.");
+    return;
+  }
+
+  const last = undoStack.pop();
+
+  players.forEach((p, i) => {
+    p.balance = last.balances[i];
+  });
+
+  history.shift();
+  history.unshift("↩️ UNDONE: " + last.description);
+
+  update();
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  })[c]);
+}
+
+function update() {
+  document.getElementById("players").innerHTML =
+    players.map(p =>
+      `<div class="player">
+        <span>${escapeHTML(p.name)}</span>
+        <span class="balance">${money(p.balance)}</span>
+      </div>`
+    ).join("") || "No players yet";
+
+  const options = players.map((p,i) =>
+    `<option value="${i}">${escapeHTML(p.name)}</option>`
+  ).join("");
+
+  ["payer","receiver","bankPlayer","removePlayer"].forEach(id => {
+    const select = document.getElementById(id);
+    const oldValue = select.value;
+
+    select.innerHTML = options;
+
+    if ([...select.options].some(o => o.value === oldValue)) {
+      select.value = oldValue;
+    }
+  });
+
+  document.getElementById("history").innerHTML =
+    history.map(h => `<p>${escapeHTML(h)}</p>`).join("")
+    || "No transactions yet";
+
+  saveGame();
+}
+
+loadGame();
+update();
+
+</script>
+</body>
+</html>
